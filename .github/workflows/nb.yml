@@ -1,0 +1,87 @@
+name: nb
+
+permissions:
+  contents: write
+
+on:
+  push:
+    tags:
+      - "*"
+  workflow_dispatch: {}
+
+jobs:
+  update:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl git build-essential libcurl4-openssl-dev libexpat-dev libgumbo-dev libsqlite3-dev
+
+
+      - name: Clone
+        run: |
+          git clone https://codeberg.org/newsraft/newsraft
+
+      - name: Tweak
+        run: |
+          ls -la
+          cd newsraft
+          sed -i '/^PREFIX/ s,/usr/local,/newsraft,' makefile
+          sed -i '/^DESTDIR/ s,=,?=,' makefile
+          sed -i 's/CURL_WRITEFUNC_ERROR/0/g' src/downloader.c
+
+      - name: Make
+        run: |
+          ls -la
+          cd newsraft
+          make
+
+      - name: Install
+        run: |
+          ls -la
+          cd newsraft
+          DESTDIR=./bundled make install
+
+      - name: Pack
+        run: |
+          ls -la
+          cd newsraft
+          tar cvfz ../newsraft.tar.gz ./bundled/ && cd .. && ls -la
+
+      - name: Tag
+        id: tag
+        run: |
+          ls -la
+          cd newsraft
+          TAG=$(git describe --long --abbrev=12 --tags --dirty)-$(date +%s)
+          cd ..
+          rm -rf newsraft
+          echo "$TAG"
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          git tag $TAG
+          git push origin $TAG
+
+      - name: Release
+        uses: softprops/action-gh-release@v1
+        if: steps.tag.outputs.tag != ''
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          files: |
+            newsraft.tar.gz
+          body: 'Autoupdate'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean
+        uses: jay2610/delete-older-releases@1.0.0
+        with:
+          keep_latest: 3
+          delete_tag_pattern: nb
+          delete_type: 'release'
+          target_branch: 'master'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
